@@ -34,6 +34,20 @@ button.del{padding:5px 9px;color:var(--warn)}
 .opts label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:3px}
 .opts input{width:130px}
 .proj{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 18px}
+ .profile-workspace{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 18px 18px;margin:16px 0}
+ .profilebar{display:flex;align-items:end;gap:5px;flex-wrap:wrap;margin:0 0 12px;border-bottom:1px solid var(--line)}
+ #profileTabs{display:flex;align-items:end;gap:3px;flex-wrap:wrap}
+ .profile-tab-wrap{display:inline-flex;position:relative}
+ .profile-tab{min-width:32px;padding:4px 13px 4px 9px;font-size:13px;border-radius:4px 4px 0 0}
+ .profile-tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+ .profile-close{position:absolute;right:1px;top:1px;width:13px;height:13px;padding:0;border:0;background:transparent;color:var(--mute);font-size:11px;line-height:12px}
+ .profile-tab.active+.profile-close{color:#fff}
+ .profile-close:hover{color:var(--warn);background:transparent}
+ .add-profile{min-width:28px;padding:2px 7px;margin-bottom:3px;font-size:18px;line-height:20px}
+ #printReports{display:none}
+ .print-page{break-after:page;page-break-after:always}
+ .print-page:last-child{break-after:auto;page-break-after:auto}
+ .identity-locked{background:#f2f5f3;color:var(--mute)}
 .err{background:#fbe9e5;border:1px solid #e6b3a8;color:var(--warn);padding:10px 14px;border-radius:4px;margin:12px 0}
 #report{margin-top:24px}
 .rhead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
@@ -56,7 +70,8 @@ h3{margin:12px 0 4px;font-size:15px}
 @media(min-width:700px),print{.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
 
 @media print{
- body{background:#fff}header,#inputs,.noprint,.opts{display:none!important}
+ body{background:#fff}header,#inputs,.noprint,.opts,.profilebar,.profile-workspace{display:none!important}
+ #report{display:none!important}#printReports{display:block!important}
  main{padding:0;max-width:none}#report{margin:0}
  .pat{break-inside:avoid}
 
@@ -71,12 +86,14 @@ h3{margin:12px 0 4px;font-size:15px}
  <label>Project number<input id="pnum" style="width:110px" placeholder="000"></label>
  <label>Project name<input id="pname" style="width:190px" placeholder="Project"></label>
  <label>Phase<input id="pfase" style="width:90px" placeholder="xxx"></label>
- <label>Designer<input id="pdes" style="width:170px" placeholder="John Doe"></label>
+ <label>Designer<input id="pdes" style="width:170px" placeholder="Designer"></label>
 </div>
+<div class="profile-workspace">
+<div class="profilebar"><div id="profileTabs"></div><button class="add-profile" type="button" onclick="addProfile()" aria-label="Add profile" title="Add profile">+</button></div>
 <div id="inputs" class="grid">
  <section class="card">
   <h2>Stock lengths</h2>
-  <p class="hint">Leave Count empty for unlimited supply. You can paste a grid from Excel.</p>
+  <p class="hint">All stock rows in this profile use the Name and Colour from the first row. Enter Count and Length separately for each stock length.</p>
   <table class="in"><thead><tr><th>Name</th><th>Count</th><th>Length</th><th>Colour</th><th></th></tr></thead><tbody id="stock"></tbody></table>
   <p><button onclick="addRow('stock')">+ Add stock</button></p>
  </section>
@@ -87,54 +104,88 @@ h3{margin:12px 0 4px;font-size:15px}
   <p><button onclick="addRow('pieces')">+ Add piece</button></p>
  </section>
 </div>
+</div>
 <div class="opts">
  <label>Saw kerf (blade width)<input id="kerf" type="number" min="0" step="any" value="5"></label>
- <label>Start/end trim<input id="trim" type="number" min="0" step="any" value="60" style="width:110px"></label>
+  <label>Start/end trim<input id="trim" type="number" min="0" step="any" value="60" style="width:110px"></label>
  <label>Unit<input id="unit" value="mm" style="width:70px"></label>
  <label>Search effort<input id="effort" type="number" min="1" max="5000" value="600" style="width:90px"></label>
- <button class="primary" onclick="run()">Calculate cuts</button>
+ <button class="primary" onclick="runAllProfiles()">Calculate</button>
  <button onclick="saveData()">Save inputs</button>
  <button onclick="clearAll()">Clear all</button>
 </div>
 <div id="msg"></div>
 <div id="report"></div>
+<div id="printReports"></div>
 </main>
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>(Math.round(n*100)/100).toString();
 
+let profiles=[],activeProfile=0,batchMode=false;
 function addRow(id,v){
   v=v||{};
+  const firstStock=id==='stock'&&$('#stock').rows.length===0;
+  if(id==='stock'&&!firstStock){const first=$('#stock').rows[0]?.querySelectorAll('input');if(first){v={...v,name:first[0].value,color:first[3].value}}}
   const tr=document.createElement('tr');
-  tr.innerHTML=`<td class="n"><input value="${esc(v.name||'')}" placeholder="Name" aria-label="Name"></td>
+  tr.innerHTML=`<td class="n"><input class="${id==='stock'&&!firstStock?'identity-locked':''}" value="${esc(v.name||'')}" placeholder="Name" aria-label="Name" ${id==='stock'&&!firstStock?'readonly':''}></td>
   <td class="c"><input type="number" min="0" step="1" value="${v.count??''}" placeholder="${id==='stock'?'∞':'Count'}" aria-label="Count"></td>
   <td class="l"><input type="number" min="0" step="any" value="${v.len??''}" placeholder="Length" aria-label="Length"></td>
-  ${id==='stock'?`<td class="k"><input value="${esc(v.color||'')}" placeholder="Brute" aria-label="Colour"></td>`:''}
-  <td class="x"><button class="del" title="Remove row" onclick="this.closest('tr').remove()">✕</button></td>`;
+  ${id==='stock'?`<td class="k"><input class="${firstStock?'':'identity-locked'}" value="${esc(v.color||'')}" placeholder="Colour" aria-label="Colour" ${firstStock?'':'readonly'}></td>`:''}
+  <td class="x"><button class="del" title="Remove row" onclick="removeRow(this)">✕</button></td>`;
   $('#'+id).appendChild(tr);
+  if(id==='stock'&&firstStock){const inputs=tr.querySelectorAll('input');inputs[0].addEventListener('input',syncStockIdentity);inputs[3].addEventListener('input',syncStockIdentity)}
+  if(id==='stock')syncStockIdentity();
 }
+function syncStockIdentity(){const rows=[...$('#stock').rows];if(!rows.length)return;const first=rows[0].querySelectorAll('input');rows.forEach((tr,i)=>{const inputs=tr.querySelectorAll('input');inputs[0].value=first[0].value;inputs[3].value=first[3].value;inputs[0].readOnly=i>0;inputs[3].readOnly=i>0;inputs[0].classList.toggle('identity-locked',i>0);inputs[3].classList.toggle('identity-locked',i>0)})}
+function removeRow(button){const tr=button.closest('tr'),tb=tr.closest('tbody');tr.remove();if(tb.id==='stock')syncStockIdentity()}
 function readRows(id){
   return [...$('#'+id).rows].map((tr,i)=>{
     const [n,c,l,k]=[...tr.querySelectorAll('input')].map(x=>x.value.trim());
     return {name:n||(id==='stock'?'Stock ':'Piece ')+(i+1),count:c,len:parseFloat(l),color:k};
   }).filter(r=>r.len>0||r.count!=='');
 }
+function defaultForm(){return {stock:[{name:'Bar',count:'',len:6000,color:''}],pieces:[],kerf:'5',unit:'mm',trim:'60',effort:'600'}}
+function captureForm(){return {stock:readRows('stock'),pieces:readRows('pieces'),kerf:$('#kerf').value,unit:$('#unit').value,trim:$('#trim').value,effort:$('#effort').value}}
+function applyForm(f){
+  f=f||defaultForm();$('#stock').innerHTML='';$('#pieces').innerHTML='';
+  (f.stock||[]).forEach(r=>addRow('stock',r));if(!$('#stock').rows.length)addRow('stock');
+  (f.pieces||[]).forEach(r=>addRow('pieces',r));if(!$('#pieces').rows.length)for(let i=0;i<4;i++)addRow('pieces');
+  ['kerf','unit','trim','effort'].forEach(k=>{if(f[k]!==undefined)$('#'+k).value=f[k]});
+}
+function captureProfile(){if(!profiles[activeProfile])profiles[activeProfile]={form:defaultForm(),report:'',message:''};profiles[activeProfile].form=captureForm();profiles[activeProfile].report=$('#report').innerHTML;profiles[activeProfile].message=$('#msg').innerHTML}
+function renderProfileTabs(){
+  $('#profileTabs').innerHTML=profiles.map((p,i)=>`<span class="profile-tab-wrap"><button type="button" class="profile-tab ${i===activeProfile?'active':''}" onclick="switchProfile(${i})" aria-label="Profile ${i+1}" title="Profile ${i+1}">${i+1}</button>${profiles.length>1?`<button type="button" class="profile-close" onclick="removeProfile(${i},event)" aria-label="Remove profile ${i+1}" title="Remove profile">×</button>`:''}</span>`).join('');
+}
+function showProfile(i){activeProfile=i;const p=profiles[i];applyForm(p.form);$('#report').innerHTML=p.report||'';$('#msg').innerHTML=p.message||'';renderProfileTabs()}
+function switchProfile(i){captureProfile();showProfile(i)}
+function addProfile(){captureProfile();const i=profiles.length;profiles.push({form:defaultForm(),report:'',message:''});showProfile(i)}
+function removeProfile(i,event){event.stopPropagation();if(profiles.length<=1)return;captureProfile();profiles.splice(i,1);if(i<activeProfile)activeProfile--;else if(i===activeProfile)activeProfile=Math.min(i,profiles.length-1);showProfile(activeProfile)}
+function applyProject(project){['pname','pnum','pfase','pdes'].forEach(k=>{if(project&&project[k]!==undefined)$('#'+k).value=project[k]})}
+function runAllProfiles(){
+  captureProfile();const returnTo=activeProfile;batchMode=true;
+  profiles.forEach((p,i)=>{activeProfile=i;applyForm(p.form);$('#report').innerHTML='';$('#msg').innerHTML='';run();p.form=captureForm();p.report=$('#report').innerHTML;p.message=$('#msg').innerHTML});
+  batchMode=false;showProfile(returnTo);
+}
+function printAllProfiles(){
+  runAllProfiles();
+  $('#printReports').innerHTML=profiles.map((p,i)=>`<section class="print-page"><h2>Profile ${i+1}</h2>${p.message||''}${p.report||'<p>No cutting plan available.</p>'}</section>`).join('');
+  window.print();
+}
 function saveData(){
-  try{
-    localStorage.setItem('cutopt',JSON.stringify({stock:readRows('stock'),pieces:readRows('pieces'),kerf:$('#kerf').value,unit:$('#unit').value,trim:$('#trim').value,pname:$('#pname').value,pnum:$('#pnum').value,pfase:$('#pfase').value,pdes:$('#pdes').value}));
-     $('#msg').innerHTML='<p class="hint noprint">Inputs saved in this browser.</p>';
-  }catch(e){note('Could not save in this browser. Your browser may block storage for local files.',true)}
+  try{captureProfile();const project={pname:$('#pname').value,pnum:$('#pnum').value,pfase:$('#pfase').value,pdes:$('#pdes').value};localStorage.setItem('cutopt',JSON.stringify({profiles,activeProfile,project}));$('#msg').innerHTML='<p class="hint noprint">Inputs saved in this browser.</p>';profiles[activeProfile].message=$('#msg').innerHTML}
+  catch(e){note('Could not save in this browser. Your browser may block storage for local files.',true)}
 }
 function loadData(){
   try{
     const d=JSON.parse(localStorage.getItem('cutopt')||'null');
-    if(d){d.stock.forEach(r=>addRow('stock',r));d.pieces.forEach(r=>addRow('pieces',r));$('#kerf').value=d.kerf;$('#unit').value=d.unit;$('#trim').value=d.trim??60;$('#pname').value=d.pname||'';$('#pnum').value=d.pnum||'';$('#pfase').value=d.pfase||'';$('#pdes').value=d.pdes||'';return}
+    if(d?.profiles?.length){const oldActive=Math.max(0,Math.min(Number(d.activeProfile)||0,d.profiles.length-1));const legacyProject=d.profiles[oldActive]?.form||{};applyProject(d.project||legacyProject);profiles=d.profiles.map(p=>({form:{...defaultForm(),...(p.form||{})},report:p.report||'',message:p.message||''}));activeProfile=oldActive;showProfile(activeProfile);return}
+    if(d?.stock){applyProject(d);profiles=[{form:{...defaultForm(),...d},report:'',message:''}];activeProfile=0;showProfile(0);return}
   }catch(e){}
-  addRow('stock',{name:'Bar',count:'',len:6000});
-  for(let i=0;i<4;i++)addRow('pieces');
+  profiles=[{form:defaultForm(),report:'',message:''}];activeProfile=0;showProfile(0);
 }
-function clearAll(){$('#stock').innerHTML='';$('#pieces').innerHTML='';$('#report').innerHTML='';$('#msg').innerHTML='';addRow('stock');for(let i=0;i<4;i++)addRow('pieces')}
+function clearAll(){applyForm(defaultForm());$('#report').innerHTML='';$('#msg').innerHTML='';captureProfile()}
 function removeStoredData(){
   try{localStorage.removeItem('cutopt')}catch(e){}
   window.location.reload();
@@ -304,7 +355,7 @@ function run(){
   const iters=Math.min(5000,Math.max(1,parseInt($('#effort').value)||600));
   const res=optimise(stocks,ok,kerf,iters);
   render(res,stocks,kerf,unit,tooLong.length>0,trim);
-  $('#report').scrollIntoView({behavior:'smooth'});
+  if(!batchMode)$('#report').scrollIntoView({behavior:'smooth'});
 }
 function cutsText(pieces,unit){   // 3x VK1301 - 1170mm | 2x VK56 - 400mm
   const m=new Map();
@@ -339,7 +390,7 @@ function render(res,stocks,kerf,unit,_x,trim){
   ${$('#pdes').value.trim()?`<div style="font-size:15px">${esc($('#pdes').value.trim())}</div>`:''}
    <small>Optimization report · ${new Date().toLocaleString()} · kerf ${fmt(kerf)}${u} · start/end trim ${fmt(trim)}${u}</small></div>
   <div class="rside"><table class="mini"><tr><td>Material used</td><td>${util.toFixed(1)}%</td></tr><tr><td>Waste</td><td>${(100-util).toFixed(1)}%</td></tr></table>
-  <button class="primary noprint" onclick="window.print()">Export to PDF</button></div></div>`;
+   <button class="primary noprint" onclick="printAllProfiles()">Export to PDF</button></div></div>`;
   if(res.unplaced.length){
     const m={};res.unplaced.forEach(p=>{const k=p.name+' ('+p.len+')';m[k]=(m[k]||0)+1});
     h+=`<div class="err">Not enough stock: ${res.unplaced.length} piece(s) could not be placed – ${esc(Object.entries(m).map(([k,v])=>v+'× '+k).join(', '))}</div>`;
@@ -385,6 +436,7 @@ document.addEventListener('paste',e=>{
     const inputs=tb.rows[startRow+r].querySelectorAll('input');
     cells.forEach((v,c)=>{const inp=inputs[col0+c];if(inp)inp.value=(col0+c===1||col0+c===2)?num(v):v});
   });
+  if(tb.id==='stock')syncStockIdentity();
   note('Pasted '+grid.length+' row(s).');
 });
 loadData();
